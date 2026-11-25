@@ -242,35 +242,6 @@ def combine_joystick_with_results(dataframe: pd.DataFrame,
     return dataframe_with_joystick_data
 
 
-def remove_invalid_files(recent_files: list,
-                         raw_output_path: str):
-    """ This function removes the invalid files from the list of recent files.
-    Parameters
-    ----------
-    recent_files : list
-        A list of strings containing the most recent files of every subject and every session.
-    Returns
-    -------
-    recent_files : list
-        A list of strings containing the most recent files of every subject and every session, excluding the invalid files.
-    """
-    # Read the CSV file to determine what has to be filtered out
-    invalid_data = pd.read_csv(f'{raw_output_path}/../incomplete_data.csv', delimiter=';')
-    combinations = {
-        f"sub-{row['subject-id']:03}_session-{row['session-number']:02}"
-        for _, row in invalid_data[invalid_data['datatype'] == 'beh'].iterrows()
-    }
-    print(f'These participants will be excluded: {combinations}\n')
-
-    patterns = [re.compile(re.escape(combo)) for combo in combinations]
-    # Filter the list: remove any string that contains one of the combinations
-    recent_files = [
-        item for item in recent_files
-        if not any(pattern.search(item) for pattern in patterns)
-    ]
-    return recent_files
-
-
 def flip_joystick_data(dataframe: pd.DataFrame) -> pd.DataFrame:
     # List of subject_session combinations to update
     match_list = ['4_4']
@@ -649,10 +620,6 @@ def main(raw_output_path,
 
     # First, get a list of the behavioural datafiles
     recent_files = list_files_with_date_and_subject_id(raw_output_path, unique_subject_ids, unique_sessions, dataset, print_output)
-
-    # Remove the invalid files
-    if remove_invalid_trials:
-        recent_files = remove_invalid_files(recent_files, raw_output_path)
 
     # Then, import all behavioural datasets and combine them into 1
     dataframe = combine_result_files(recent_files)

@@ -4,6 +4,7 @@ import subprocess
 import time
 from pathlib import Path
 import nbformat
+from completed_subjects_lists import amydacc_subjects
 
 import papermill as pm
 
@@ -13,8 +14,7 @@ except NameError:
     HERE = Path("/Volumes/kenvdzee/Documents/phd_1_analysis/analysis_behavioural/standard parameters")
 REPO_ROOT = HERE.parents[1]
 
-included_subjects_list = [48]#[39, 48, 49, 52, 53, 54, 55, 57, 58, 60, 61, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77, 78, 79, 81, 82, 83, 85, 86, 87, 94,
-                          #92, 95, 96, 99, 100, 101, 102, 103, 104, 105, 106]
+included_subjects_list = amydacc_subjects
 
 
 def render_reports(subjects=None,
