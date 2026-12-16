@@ -4,14 +4,14 @@ import subprocess
 import time
 from pathlib import Path
 import nbformat
-from completed_subjects_lists import amydacc_subjects
+from analysis_behavioural.standard_parameters.completed_subject_lists import amydacc_subjects
 
 import papermill as pm
 
 try:
     HERE = Path(__file__).resolve().parent
 except NameError:
-    HERE = Path("/Volumes/kenvdzee/Documents/phd_1_analysis/analysis_behavioural/standard parameters")
+    HERE = Path("/Volumes/kenvdzee/Documents/phd_1_analysis/analysis_behavioural/standard_parameters")
 REPO_ROOT = HERE.parents[1]
 
 included_subjects_list = amydacc_subjects
@@ -45,6 +45,13 @@ def render_reports(subjects=None,
         print(f"[{i}/{len(subjects)}] sub-{subject} started")
         start = time.time()
         executed = executed_dir / f"{notebook.stem}_sub-{subject}.ipynb"
+
+        summary_report_name = f"sub-{subject}_summary_report"
+        summary_report_name_and_location = f"{outdir}/{summary_report_name}.html"
+        if os.path.exists(summary_report_name_and_location):
+            print(f"html file for sub-{subject} already exists")
+            continue
+
         try:
             pm.execute_notebook(
                 notebook, executed,
@@ -78,7 +85,7 @@ def render_reports(subjects=None,
             subprocess.run([
                 "jupyter", "nbconvert", str(clean),
                 "--to", "html", "--no-input",
-                "--output", f"sub-{subject}_summary_report",
+                "--output", summary_report_name,
                 "--output-dir", str(outdir),
             ], check=True)
             clean.unlink()
