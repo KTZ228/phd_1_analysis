@@ -2,27 +2,26 @@
 title: "Approach-Avoidance Reversal-Learning paradigm"
 author: "Kenneth van der Zee"
 date: "`r Sys.Date()`"
-params:
-  render_title: "GLMM for speakup project"
-  group: "all"
-  #sum_method: "cue-unspec" # cue-specific ("cue-spec") or cue-unspecific summarisation for miniblocks
-  models2run: 9 # default glmm model to run
 output: html_document
 ---
 
 # clear enviroment
+
 ```{r}
 #rm(list=ls())
 ```
 
 # Initalize
+
 ## Knit & Setting up directory
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 knitr::opts_knit$set(root.dir = "/Volumes/project/3025011.01/4kenneth/SpeakUp!2.0/statistics/")
 ```
 
 ## Load libraries
+
 ```{r}
 library(renv)           # save package versions
 library(tidyverse)      # data managing
@@ -30,12 +29,14 @@ library(tidyr)          # data handling
 library(dplyr)          # data managing
 library(ggplot2)        # plotting
 library(lme4)           # mixed (logistic) models
+library(afex)
 library(emmeans)
 
 renv::snapshot()
 ```
 
 ## Setting up directory
+
 ```{r}
 # If running on laptop
 datadir.ps <- "/Volumes/project/3025011.01/4kenneth/SpeakUp!2.0/statistics/"
@@ -52,6 +53,7 @@ datadir.fn_prefix <- "AARL"
 ```
 
 ## Load data
+
 ```{r}
 cat("loading data\n")
 
@@ -61,7 +63,9 @@ df <- read.csv(combined_dataframe_location, header = TRUE, sep = ";")
 ```
 
 # Prep data
+
 ## redefine variables
+
 ```{r}
 cat("prep data\n")
 
@@ -79,10 +83,7 @@ df$objectively_correct_boolean <- as.factor(df$objectively_correct_boolean)
 df$valence <- as.factor(df$valence)
 df$volatility <- as.factor(df$volatility)
 df$response <- as.factor(df$response)
-df$same_response_as_one_back <- as.factor(df$same_response_as_one_back)
-df$correct_response <- as.factor(df$correct_response)
-df$WS_subjective <- as.factor(df$WS_subjective)
-df$LS_subjective <- as.factor(df$LS_subjective)
+df$most_rewarding_response <- as.factor(df$most_rewarding_response)
 
 cat("Setting zero-sum-coding\n")
 # This is why we don't relevel or make contrasts. We use emmeans to analyse the data further
@@ -93,6 +94,7 @@ options(scipen = 20)
 ```
 
 ## Centering predictors
+
 ```{r}
 # center the linear numeric predictors
 df$trial_centered <- scale(df$trial, center = TRUE, scale = TRUE)
@@ -104,7 +106,9 @@ df$trials_since_reversal_combined_learning_centered <- df$trials_since_reversal_
 ```
 
 # Modelling
+
 ## Define Models
+
 ```{r}
 # define models
 
@@ -127,12 +131,12 @@ df$trials_since_reversal_combined_learning_centered <- df$trials_since_reversal_
 
 # Consider doing separate models for WS and LS
 
-GLMM_formulas <- c("response_boolean ~ correct_response + (1 |subject_id)",
+glmm_formulas <- c("response ~ most_rewarding_response + (1 | subject_id)",
                    
-                   "objectively_correct_boolean ~ valence * correct_response * volatility + (1 |subject_id)"
+                   "objectively_correct_boolean ~ valence * most_rewarding_response * volatility + (1 + valence * most_rewarding_response * volatility | subject_id)"
 )
 
-GLMM_names <- c("Learning check",
+glmm_names <- c("Learning check",
                   
                  "accuracy_model_1"
 )
@@ -140,44 +144,40 @@ GLMM_names <- c("Learning check",
 ```
 
 ## Run Models
-```{r glmm-models-keypresses, echo=TRUE, message=TRUE, warning=TRUE}
+
+```{r}
+
+model_control <- glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))
+dir.create(datadir.stats, showWarnings = FALSE)
 
 glmm_models <- list()
-
-for(i in 1:length(GLMM_formulas)) {
-  cat("Running model", i, ":", GLMM_names[i], "\n")
+for(model_name in names(glmm_formulas)) {
+  cat("Running model", model_name, "\n")
   
-  glmm_models[[GLMM_names[i]]] = lme4::glmer(GLMM_formulas[i], 
+  glmm_models[[model_name]] = mixed(as.formula(glmm_formulas[[model_name]]), 
                         data = df,
                         family = 'binomial',
-                        control = glmerControl(optimizer = "bobyqa", 
-                         optCtrl = list(maxfun = 2e5))
-                        )
+                        method = "LRT",
+                        control = model_control)
 }
 ```
 
 ```{r}
-anova(glmm_models[[8]], glmm_models[[9]])
-```
-
-```{r}
 # Get model summary
-i <- 9
+nm <- "accuracy_model_1"
+m  <- glmm_models[[nm]]
 
-summary(glmm_models[[i]])
-
-confint(glmm_models[[i]], method = "Wald")
-
+m                        # FIX: LRT table (Chisq, Chi Df, Pr(>Chisq)), report these p-values
+summary(m$full_model)    # estimates and SEs only; don't report the z-test p-values here
 ```
 
 ```{r glmm-models-keypresses, echo=TRUE, message=TRUE, warning=TRUE}
-# run pairwise comparisons
-# We obtained p-values from Wald chi-square tests using Type-3 sums-of-squares via the Anova() function from the car package.
-# When wanting to compare 3-way interactions or higher, take a subset of the dataset to see where the 2-way interaction comes from
-emm <- emmeans(glmm_models[[i]], ~ response_boolean * valence * volatility)
-emm
+ci <- confint(m$full_model, parm = "beta_", method = "profile")
+ci
+# Fallback if profiling fails or warns:
+# ci <- confint(m$full_model, parm = "beta_", method = "boot", nsim = 1000)
 ```
 
 ```{r}
-contrast(emm, "pairwise")
+# p-values from likelihood-ratio tests (afex::mixed, method = "LRT"); CIs from profile likelihood.
 ```
