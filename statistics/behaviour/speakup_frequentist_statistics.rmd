@@ -3,7 +3,7 @@ title: "Approach-Avoidance Reversal-Learning paradigm"
 author: "Kenneth van der Zee"
 date: "`r Sys.Date()`"
 params:
-  render_title: "GLMM for accuracy and reaction time"
+  render_title: "GLMM for speakup project"
   group: "all"
   #sum_method: "cue-unspec" # cue-specific ("cue-spec") or cue-unspecific summarisation for miniblocks
   models2run: 9 # default glmm model to run
@@ -19,8 +19,7 @@ output: html_document
 ## Knit & Setting up directory
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
-knitr::opts_knit$set(root.dir = "/Volumes/project/3025011.02/pre-processed/behaviour/")
-
+knitr::opts_knit$set(root.dir = "/Volumes/project/3025011.01/4kenneth/SpeakUp!2.0/statistics/")
 ```
 
 ## Load libraries
@@ -39,9 +38,9 @@ renv::snapshot()
 ## Setting up directory
 ```{r}
 # If running on laptop
-datadir.ps <- "/Volumes/project/3025011.02/pre-processed/behaviour/"
-datadir.out <- "/Volumes/project/3025011.02/pre-processed/behaviour/GLMM"
-datadir.wd <- "/Volumes/project/3025011.02/pre-processed/behaviour"
+datadir.ps <- "/Volumes/project/3025011.01/4kenneth/SpeakUp!2.0/statistics/"
+datadir.out <- "/Volumes/project/3025011.01/4kenneth/SpeakUp!2.0/statistics/GLMM"
+datadir.wd <- "/Volumes/project/3025011.01/4kenneth/SpeakUp!2.0/statistics/"
 
 # Set working directory 
 setwd(datadir.wd)
@@ -56,7 +55,7 @@ datadir.fn_prefix <- "AARL"
 ```{r}
 cat("loading data\n")
 
-combined_dataframe_location <- "/Volumes/project/3025011.02/pre-processed/behaviour/combined_dataframe_for_r.csv"
+combined_dataframe_location <- "/Volumes/project/3025011.01/4kenneth/SpeakUp!2.0/statistics/speakup_data_for_r.csv"
 
 df <- read.csv(combined_dataframe_location, header = TRUE, sep = ";")
 ```
@@ -68,17 +67,18 @@ cat("prep data\n")
 
 # Set as numeric
 df$trial <- as.numeric(df$trial)
-df$trials_since_reversal <- as.numeric(df$trials_since_reversal)
+df$trials_since_reversal_separate_learning <- as.numeric(df$trials_since_reversal_separate_learning)
+df$trials_since_reversal_combined_learning <- as.numeric(df$trials_since_reversal_combined_learning)
 
 # Set as factors
 df$subject_id <- as.factor(df$subject_id)
 df$session <- as.factor(df$session)
-#df$stimulation_condition <- as.factor(df$stimulation_condition)
+df$stimulation_condition <- as.factor(df$stimulation_condition)
 df$subjectively_correct_boolean <- as.factor(df$subjectively_correct_boolean)
 df$objectively_correct_boolean <- as.factor(df$objectively_correct_boolean)
 df$valence <- as.factor(df$valence)
 df$volatility <- as.factor(df$volatility)
-df$response_boolean <- as.factor(df$response_boolean)
+df$response <- as.factor(df$response)
 df$same_response_as_one_back <- as.factor(df$same_response_as_one_back)
 df$correct_response <- as.factor(df$correct_response)
 df$WS_subjective <- as.factor(df$WS_subjective)
@@ -97,8 +97,10 @@ options(scipen = 20)
 # center the linear numeric predictors
 df$trial_centered <- scale(df$trial, center = TRUE, scale = TRUE)
 df$trial_centered <- df$trial_centered[,1]
-df$trials_since_reversal_centered <- scale(df$trials_since_reversal, center = TRUE, scale = TRUE)
-df$trials_since_reversal_centered <- df$trials_since_reversal_centered[,1]
+df$trials_since_reversal_separate_learning_centered <- scale(df$trials_since_reversal_separate_learning, center = TRUE, scale = TRUE)
+df$trials_since_reversal_separate_learning_centered <- df$trials_since_reversal_separate_learning_centered[,1]
+df$trials_since_reversal_combined_learning_centered <- scale(df$trials_since_reversal_combined_learning, center = TRUE, scale = TRUE)
+df$trials_since_reversal_combined_learning_centered <- df$trials_since_reversal_combined_learning_centered[,1]
 ```
 
 # Modelling
@@ -125,42 +127,14 @@ df$trials_since_reversal_centered <- df$trials_since_reversal_centered[,1]
 
 # Consider doing separate models for WS and LS
 
-GLMM_formulas <- c("response_boolean ~ correct_response * valence + (1 |subject_id)",
-                
-                    "same_response_as_one_back ~ subjectively_correct_boolean_one_back * response_boolean + (1 |subject_id)",
-                   
-                   "same_response_as_one_back ~ subjectively_correct_boolean_one_back * valence * response_boolean + (1 |subject_id)",
-                   
-                   "WS_subjective ~ subjectively_correct_boolean_one_back * valence * response_boolean + (1 |subject_id)",
-                   
-                   "LS_subjective ~ subjectively_correct_boolean_one_back * valence * response_boolean + (1 |subject_id)",
-                   
-                   "WS_subjective ~ subjectively_correct_boolean_one_back * valence * response_boolean * volatility + (1 |subject_id)",
-                   
-                   "LS_subjective ~ subjectively_correct_boolean_one_back * valence * response_boolean * volatility + (1 |subject_id)",
-                   
-                   "objectively_correct_boolean ~ valence * response_boolean * volatility + (1 |subject_id)",
+GLMM_formulas <- c("response_boolean ~ correct_response + (1 |subject_id)",
                    
                    "objectively_correct_boolean ~ valence * correct_response * volatility + (1 |subject_id)"
 )
 
 GLMM_names <- c("Learning check",
                   
-                 "WSLS",
-                
-                "WSLS congruency",
-                
-                "WS congruency",
-                
-                "LS congruency",
-                
-                "WS congruency volatility",
-                
-                "LS congruency volatility",
-                
-                "accuracy congruency volatility",
-                
-                "accuracy underlying congruency volatility"
+                 "accuracy_model_1"
 )
 
 ```

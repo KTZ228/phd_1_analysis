@@ -63,6 +63,8 @@ def paired_raincloud(
         box_width=None,
         box_offsets=None,
         violin_alpha=None,
+        significance=None,
+        significance_fontsize=None,
 ):
     """
     Create a paired raincloud plot (box + half/full violin + scatter) for an
@@ -170,6 +172,29 @@ def paired_raincloud(
     group_prong_length : float, optional
         Length in points of the upward prongs at the ends of each bracket.
         Use 0 for a plain line.
+
+    Significance
+    ------------
+    significance : list of levels, optional
+        Brackets with a label (e.g. stars) drawn above the data. Same format
+        as `group_labels`: a list of levels, each a list of
+        (label, column_indices) tuples. The bracket runs from the first to
+        the last column it covers. Example:
+            significance=[
+                [('*', [0, 1]), ('***', [2, 3])],   # lowest row
+                [('**', [0, 3])],                   # above that
+            ]
+        Order sets the height: the first level is the lowest, and each level
+        starts above all brackets of the previous one. Within a level,
+        brackets that do not overlap share a row; a bracket that overlaps
+        (or touches) an earlier one in the same level moves up a row, so
+        earlier entries stay lower.
+        The data keep their size: the figure grows taller by the height the
+        bracket rows need, also when `figsize` or `aspect_ratio` is given.
+    significance_fontsize : float, optional
+        Font size of the significance labels. Default: the x tick label size.
+        Labels made only of asterisks are drawn 1.6 times larger, because an
+        asterisk looks much smaller than letters at the same font size.
 
     Legend
     ------
@@ -399,6 +424,13 @@ def paired_raincloud(
                  for lab, idxs in level]
                 for level in group_labels
             ]
+        new_significance = None
+        if significance:
+            new_significance = [
+                [(lab, [k * n_base + i for k in range(n_levels) for i in idxs])
+                 for lab, idxs in level]
+                for level in significance
+            ]
 
         if plot_name is None:
             plot_name = "_".join(str(l) for l in labels)
@@ -448,6 +480,8 @@ def paired_raincloud(
             box_width=new_box_width,
             box_offsets=new_box_offsets,
             violin_alpha=new_violin_alpha,
+            significance=new_significance,
+            significance_fontsize=significance_fontsize,
         )
 
     # --- Resolve columns ------------------------------------------------------
@@ -881,6 +915,38 @@ def paired_raincloud(
         for x in sep_xs:
             ax.axvline(x, color='0.5', linestyle=':', linewidth=1.2, zorder=0)
 
+    # --- Significance brackets ------------------------------------------------
+    if significance:
+        sig_fs = tick_fs if significance_fontsize is None else significance_fontsize
+        star_scale = 1.6  # asterisks look small at the nominal font size
+        sig_half_width = 0.05 * min_spacing
+
+        # Assign each bracket to a row. Levels stack in order; within a level
+        # a bracket moves up while it overlaps an earlier one in that row.
+        rows = []      # per row: list of (x0, x1) already placed
+        brackets = []  # (label, x0, x1, row)
+        for level in significance:
+            level_start = len(rows)
+            for lab, idxs in level:
+                idxs = list(idxs)
+                if not idxs:
+                    continue
+                for k in idxs:
+                    if not (0 <= k < n_groups):
+                        raise ValueError(f"significance index {k} out of range for {n_groups} columns.")
+                xs = element_positions[idxs]
+                x0, x1 = xs.min(), xs.max()
+                if x0 == x1:
+                    x0, x1 = x0 - sig_half_width, x1 + sig_half_width
+                r = level_start
+                while r < len(rows) and any(x0 <= b1 and b0 <= x1 for b0, b1 in rows[r]):
+                    r += 1
+                if r == len(rows):
+                    rows.append([])
+                rows[r].append((x0, x1))
+                brackets.append((lab, x0, x1, r))
+        # Drawn after the layout is final (see below), so the figure can grow
+
     # --- Multi-level x-axis labels --------------------------------------------
     if group_labels:
         # Measure how far the tick labels reach below the axes (in points)
@@ -943,6 +1009,66 @@ def paired_raincloud(
             previous_spans = current_spans
 
     plt.tight_layout()
+
+    # --- Significance brackets: draw, and grow the figure to fit them ---------
+    if significance and brackets:
+        # Spacing on a log axis is measured in decades
+        fwd = np.log10 if logarithmic_scale else (lambda v: v)
+        inv = (lambda v: 10.0 ** v) if logarithmic_scale else (lambda v: v)
+
+        # Highest point drawn: data, mean + SE, and violin tops
+        tops = [np.max(v[np.isfinite(v) & ((v > 0) if logarithmic_scale else True)])
+                for v in combined if np.any(np.isfinite(v))]
+        if show_mean:
+            tops += list(means + sems)
+        if show_violin:
+            tops += [body.get_paths()[0].vertices[:, 1].max() for body in vp['bodies']]
+        data_top_raw = max(tops)
+        data_top = fwd(data_top_raw)
+        lo, hi = (fwd(v) for v in ax.get_ylim())
+
+        # Bracket sizes in points, so they look the same on any y-range
+        prong_pts, text_pad_pts, gap_pts, top_pts = 4.0, 1.0, 6.0, 4.0
+        row_pts = prong_pts + text_pad_pts + sig_fs * 1.25 + 3.0
+        headroom_pts = gap_pts + len(rows) * row_pts + top_pts
+
+        # Keep points per data unit fixed: extend the y-axis by the headroom
+        # and make the figure (and axes) that much taller
+        axes_h_pts = ax.get_window_extent().height * 72.0 / fig.dpi
+        pts_per_unit = axes_h_pts / (hi - lo)
+        needed_pts = (data_top - lo) * pts_per_unit + headroom_pts
+        extra_pts = max(0.0, needed_pts - axes_h_pts)
+        if extra_pts > 0:
+            w, h = fig.get_size_inches()
+            fig.set_size_inches(w, h + extra_pts / 72.0, forward=True)
+            ax.set_ylim(inv(lo), inv(lo + needed_pts / pts_per_unit))
+
+        # x in data units, y in points above the highest data point
+        above_top = (Affine2D().scale(1, 1 / 72.0) + fig.dpi_scale_trans
+                     + ScaledTranslation(0, data_top_raw,
+                                         blended_transform_factory(Affine2D(), ax.transData)))
+        sig_trans = blended_transform_factory(ax.transData, above_top)
+
+        for lab, x0, x1, r in brackets:
+            y_line = gap_pts + r * row_pts + prong_pts
+            ax.add_artist(Line2D(
+                [x0, x0, x1, x1],
+                [y_line - prong_pts, y_line, y_line, y_line - prong_pts],
+                transform=sig_trans, color='0.2', linewidth=1.0,
+                solid_joinstyle='miter', zorder=7,
+            ))
+            if lab is not None:
+                # An asterisk is drawn small and high in its text box, so
+                # star-only labels are enlarged and pulled down to the line
+                is_stars = str(lab).strip() != '' and set(str(lab).strip()) <= {'*'}
+                fs = sig_fs * star_scale if is_stars else sig_fs
+                dy = text_pad_pts - 0.3 * fs if is_stars else text_pad_pts
+                ax.annotate(
+                    lab, xy=((x0 + x1) / 2, y_line), xycoords=sig_trans,
+                    xytext=(0, dy), textcoords='offset points',
+                    ha='center', va='bottom', fontsize=fs,
+                )
+        plt.tight_layout()
 
     # --- Save & show ----------------------------------------------------------
     if save:
