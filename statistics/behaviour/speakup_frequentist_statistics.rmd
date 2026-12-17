@@ -31,6 +31,7 @@ library(ggplot2)        # plotting
 library(lme4)           # mixed (logistic) models
 library(afex)
 library(emmeans)
+library(DHARMa)
 
 renv::snapshot()
 ```
@@ -128,7 +129,7 @@ df$trials_since_reversal_combined_learning_centered <- df$trials_since_reversal_
 
 # Consider doing separate models for WS and LS
 
-glmm_formulas <- c("learning check" = "response ~ most_rewarding_response + (1 + most_rewarding_response | subject_id)",
+glmm_formulas <- c("learning_check" = "response ~ most_rewarding_response + (1 + most_rewarding_response | subject_id)",
                    
                    "accuracy_model_1" = "objectively_correct_boolean ~ valence * most_rewarding_response * volatility + (1 + valence * most_rewarding_response * volatility | subject_id)"
 )
@@ -138,10 +139,9 @@ glmm_formulas <- c("learning check" = "response ~ most_rewarding_response + (1 +
 ## Run Models
 
 ```{r}
-
 model_control <- glmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e5))
 dir.create(datadir.stats, showWarnings = FALSE)
-refit_models <- TRUE   # If TRUE, it overwrites the old fits
+refit_models <- FALSE   # If TRUE, it overwrites the old fits
 
 glmm_models <- list()
 for(model_name in names(glmm_formulas)) {
@@ -164,22 +164,35 @@ for(model_name in names(glmm_formulas)) {
 }
 ```
 
+## Convergence and singularity checks
+
+```{r}
+fit_1 <- glmm_models$learning_check$full_model
+
+conv_msgs_1 <- fit_1@optinfo$conv$lme4$messages   # NULL means no convergence warnings
+singular_1  <- isSingular(fit_1)
+conv_msgs_1
+singular_1
+VarCorr(fit_1)                    # slope SD near 0, or correlation near ±1?
+summary(rePCA(fit_1))             # components with ~0 variance indicate singularity
+```
+
 ```{r}
 # Get model summary
-model_0  <- glmm_models[0]
+model_1  <- glmm_models$learning_check
 
-model_0                  # FIX: LRT table (Chisq, Chi Df, Pr(>Chisq)), report these p-values
-summary(model_0$full_model)    # estimates and SEs only; don't report the z-test p-values here
+model_1                  # FIX: LRT table (Chisq, Chi Df, Pr(>Chisq)), report these p-values
+summary(model_1$full_model)    # estimates and SEs only; don't report the z-test p-values here
 ```
 
 ```{r glmm-models-keypresses, echo=TRUE, message=TRUE, warning=TRUE}
-confidence_intervals_0 <- confint(model_0$full_model, parm = "beta_", method = "profile")
+confidence_intervals_1 <- confint(model_1$full_model, parm = "beta_", method = "profile")
 # Fallback if profiling fails or warns:
-# confidence_intervals_0 <- confint(model_0$full_model, parm = "beta_", method = "boot", nsim = 1000)
+# confidence_intervals_1 <- confint(model_1$full_model, parm = "beta_", method = "boot", nsim = 1000)
 
-confidence_intervals_0
+confidence_intervals_1
 ```
 
 ```{r}
-emmeans(pairwise ~ valence | most_rewarding_response, type = "response")
+emmeans(model_1, ~ most_rewarding_response, type = "response")
 ```
